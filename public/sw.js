@@ -1,0 +1,5 @@
+// Cache only same-origin static application assets, not private data or API responses.
+const CACHE='studyflow-shell-v1';
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(async cache=>{const html=await fetch('/');if(html.ok){await cache.put('/',html.clone());const body=await html.text();const assets=[...body.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m=>m[1]);await Promise.all(assets.map(asset=>cache.add(asset).catch(()=>{})));}await self.skipWaiting();})));
+self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',event=>{const req=event.request,url=new URL(req.url);if(req.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/api/'))return;if(req.mode==='navigate'){event.respondWith(fetch(req).catch(()=>caches.match('/')));return;}if(url.pathname.startsWith('/assets/'))event.respondWith(caches.match(req).then(cached=>cached||fetch(req).then(async response=>{if(response.ok){const cache=await caches.open(CACHE);await cache.put(req,response.clone());}return response;})));});

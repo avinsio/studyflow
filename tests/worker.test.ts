@@ -1,0 +1,14 @@
+import {afterEach,describe,expect,it,vi} from 'vitest'
+import worker from '../worker/index'
+const env={SUPABASE_URL:'https://testing.supabase.co',SUPABASE_ANON_KEY:'public-test-value',YOUTUBE_API_KEY:'server-only-test-value'}
+const request=(path:string,auth=true)=>new Request('https://app.example/api/'+path,{headers:auth?{Authorization:'Bearer session-test-token'}:{}})
+const identity={id:'test-user',email:'student@example.com',email_confirmed_at:'2026-12-01T12:00:00Z'}
+afterEach(()=>vi.unstubAllGlobals())
+describe('Worker endpoint integration (mock HTTP providers)',()=>{
+ it('rejects missing auth before external calls',async()=>{const f=vi.fn();vi.stubGlobal('fetch',f);const res=await worker.fetch(request('youtube/video?id=dQw4w9WgXcQ',false),env);expect(res.status).toBe(401);expect(f).not.toHaveBeenCalled()})
+ it('validates bearer token and passes page token to the restricted YouTube endpoint',async()=>{const fetcher=vi.fn().mockResolvedValueOnce(Response.json(identity)).mockResolvedValueOnce(Response.json({items:[],nextPageToken:'abc'}));vi.stubGlobal('fetch',fetcher);const res=await worker.fetch(request('youtube/items?id=PL123&page=previous'),env);expect(res.status).toBe(200);expect(await res.json()).toEqual({items:[],nextPageToken:'abc'});const u=new URL(fetcher.mock.calls[1][0] as string);expect(u.hostname).toBe('www.googleapis.com');expect(u.searchParams.get('pageToken')).toBe('previous');expect(u.searchParams.get('key')).toBe(env.YOUTUBE_API_KEY)})
+ it('rejects non-allowlisted accounts',async()=>{vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(identity)));expect((await worker.fetch(request('youtube/video?id=dQw4w9WgXcQ'),{...env,ALLOWED_EMAILS:'other@example.com'})).status).toBe(403)})
+ it('does not fetch arbitrary backend URLs',async()=>{const fetcher=vi.fn().mockResolvedValueOnce(Response.json(identity));vi.stubGlobal('fetch',fetcher);const res=await worker.fetch(request('github?route='+encodeURIComponent('https://example.com/private')),env);expect(res.status).toBe(400);expect(fetcher).toHaveBeenCalledTimes(1)})
+ it('never exposes private GitHub content when using a token',async()=>{const fetcher=vi.fn().mockResolvedValueOnce(Response.json(identity)).mockResolvedValueOnce(Response.json({private:true}));vi.stubGlobal('fetch',fetcher);const r=await worker.fetch(request('github?route='+encodeURIComponent('repos/user/private/contents/notes.md')),{...env,GITHUB_TOKEN:'secret-test-token'});expect(r.status).toBe(403);expect(fetcher).toHaveBeenCalledTimes(2)})
+ it('returns rate limit errors without contacting provider',async()=>{const f=vi.fn().mockResolvedValueOnce(Response.json(identity));vi.stubGlobal('fetch',f);const response=await worker.fetch(request('youtube/video?id=dQw4w9WgXcQ'),{...env,API_LIMITER:{limit:async()=>({success:false})}});expect(response.status).toBe(429);expect(f).toHaveBeenCalledTimes(1)})
+})

@@ -1,0 +1,9 @@
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
+YOUTUBE_API_KEY=
+# Optional GitHub fine-grained public-read token:
+GITHUB_TOKEN=
+# Optional comma-separated allowed verified email addresses:
+ALLOWED_EMAILS=
+# Required ONLY if account deletion is enabled:
+SUPABASE_SERVICE_ROLE_KEY=
